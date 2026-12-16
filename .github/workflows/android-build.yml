@@ -20,11 +20,21 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install SDK
+      - name: Locate Android SDK
         run: |
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          MANAGER=$(find "$SDK/cmdline-tools" -name sdkmanager -type f | head -n 1)
+          if [ -z "$MANAGER" ]; then
+            echo "sdkmanager not found"
+            exit 1
+          fi
+          echo "$(dirname "$MANAGER")" >> "$GITHUB_PATH"
+
+      - name: Install Android SDK
+        run: |
+          yes | sdkmanager --licenses || true
           sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
       - name: Setup Gradle
@@ -41,21 +51,21 @@ jobs:
           from pathlib import Path
           p = Path("source/gpt-android-security-scanner/app/build.gradle.kts")
           s = p.read_text()
-          i = s.rfind("}")
-          if i < 0:
-              raise SystemExit("Invalid Gradle file")
-          config = """
+          if "targetCompatibility = JavaVersion.VERSION_17" not in s:
+              i = s.rfind("}")
+              if i < 0:
+                  raise SystemExit("Invalid Gradle file")
+              config = """
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
                   targetCompatibility = JavaVersion.VERSION_17
               }
-
               kotlinOptions {
                   jvmTarget = "17"
               }
-          """
-          s = s[:i] + config + s[i:]
-          p.write_text(s)
+              """
+              s = s[:i] + config + s[i:]
+              p.write_text(s)
           PY
 
       - name: Build APK
