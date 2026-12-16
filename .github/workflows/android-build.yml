@@ -1,0 +1,69 @@
+
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install SDK
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Extract project
+        run: unzip -q GPT-Android-Security-Scanner-Source.zip -d source
+
+      - name: Fix Java Kotlin compatibility
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("source/gpt-android-security-scanner/app/build.gradle.kts")
+          s = p.read_text()
+          i = s.rfind("}")
+          if i < 0:
+              raise SystemExit("Invalid Gradle file")
+          config = """
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+          """
+          s = s[:i] + config + s[i:]
+          p.write_text(s)
+          PY
+
+      - name: Build APK
+        run: gradle -p source/gpt-android-security-scanner assembleDebug --no-daemon
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: GPT-Security-Scanner-APK
+          path: source/gpt-android-security-scanner/app/build/outputs/apk/debug/app-debug.apk
+          
