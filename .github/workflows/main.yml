@@ -80,10 +80,28 @@ jobs:
             gradle assembleDebug --no-daemon
           fi
 
+      
+      - name: Find APK
+        id: apk
+        shell: bash
+        run: |
+          set -e
+          APK=$(find "${{ steps.project.outputs.dir }}" -type f -name "*.apk" -print -quit)
+
+          if [ -z "$APK" ]; then
+            echo "::error::APK file not found"
+            find "${{ steps.project.outputs.dir }}" -type f -path "*/build/*" | head -100
+            exit 1
+          fi
+
+          echo "path=$APK" >> "$GITHUB_OUTPUT"
+          echo "Found APK: $APK"
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: GPT-Android-Security-Scanner-APK
-          path: '**/build/outputs/apk/debug/*.apk'
+          path: ${{ steps.apk.outputs.path }}
           if-no-files-found: error
           retention-days: 14
+         
