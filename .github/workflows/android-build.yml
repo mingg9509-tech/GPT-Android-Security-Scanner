@@ -1,0 +1,93 @@
+
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK Packages
+        run: |
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Find Android Project
+        id: project
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          FILE=$(find . -maxdepth 5 -type f \
+            \( -name settings.gradle \
+            -o -name settings.gradle.kts \) \
+            -print -quit)
+
+          if [ -z "$FILE" ]; then
+            echo "::error::Android project not found!"
+            echo "Upload Android source files to repository."
+            exit 1
+          fi
+
+          DIR=$(dirname "$FILE")
+          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+
+          echo "Project found: $DIR"
+
+      - name: Fix Java JVM Target
+        run: |
+          cat > "$RUNNER_TEMP/fix-jvm.gradle" <<'GRADLE'
+          allprojects {
+              tasks.withType(
+                  org.gradle.api.tasks.compile.JavaCompile
+              ).configureEach {
+                  sourceCompatibility = '17'
+                  targetCompatibility = '17'
+              }
+          }
+          GRADLE
+
+      - name: Build APK
+        run: |
+          gradle \
+            -I "$RUNNER_TEMP/fix-jvm.gradle" \
+            -p "${{ steps.project.outputs.dir }}" \
+            assembleDebug \
+            --no-daemon
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: GPT-Android-Security-Scanner-APK
+          path: |
+            ${{ steps.project.outputs.dir }}/**/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          
